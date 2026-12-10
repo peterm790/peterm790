@@ -1,0 +1,63 @@
+name: Contribution land
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: contribution-land
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: jeanluciradukunda/contribution-lands@e2c32104c4c14f2b048e67c0e5430c5e498c04c0
+        with:
+          username: peterm790
+          theme: city-nyc
+          output-dir: images
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: contribution-land
+          path: |
+            images/contribution-land-light.webp
+            images/contribution-land-dark.webp
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: contribution-land
+          path: images
+      - name: Check images and publish only the two cards
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          files = [Path(f"images/contribution-land-{mode}.webp") for mode in ("light", "dark")]
+          data = [file.read_bytes() for file in files]
+          for file, image in zip(files, data):
+              if not (512 <= len(image) <= 5_000_000 and image[:4] == b"RIFF" and image[8:12] == b"WEBP"):
+                  raise SystemExit(f"Invalid WebP: {file}")
+          if data[0] == data[1]:
+              raise SystemExit("Light and dark renders are identical")
+          PY
+          git add -- images/contribution-land-light.webp images/contribution-land-dark.webp
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update contribution land'
+          git push origin HEAD:main
